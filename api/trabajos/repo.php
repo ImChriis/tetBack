@@ -76,10 +76,11 @@ function obtenerTrabajo(int $id): ?array
     return filaTrabajo($t) + ['lineas' => $st->fetchAll()];
 }
 
-// Las cédulas son datos personales: solo se piden desde el panel autenticado
-function autoresDeTrabajo(int $id): array
+// Las cédulas son datos personales: solo se piden desde el panel autenticado.
+// $tabla es 'tet_autores' o 'tet_tutores', nunca viene del cliente
+function personasDeTrabajo(string $tabla, int $id): array
 {
-    $st = db()->prepare('SELECT nombre, apellido, cedula FROM tet_autores WHERE tet_id = ? ORDER BY orden, id');
+    $st = db()->prepare("SELECT nombre, apellido, cedula FROM $tabla WHERE tet_id = ? ORDER BY orden, id");
     $st->execute([$id]);
     return $st->fetchAll();
 }
@@ -101,27 +102,28 @@ function lineasExistentes(array $ids): array
     return array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
 }
 
-function guardarTrabajo(?int $id, array $d, array $lineas, array $autores): int
+function guardarTrabajo(?int $id, array $d, array $lineas, array $autores, array $tutores): int
 {
     $pdo = db();
     $pdo->beginTransaction();
     try {
-        $valores = [$d['anio'], $d['titulo'], $d['autores'], $d['tutores'], $d['tutor']['nombre'], $d['tutor']['apellido'], $d['tutor']['cedula'],
-            $d['palabras_claves'], $d['resumen'], $d['tesis'], $d['carrera_id']];
+        $valores = [$d['anio'], $d['titulo'], $d['autores'], $d['tutores'], $d['palabras_claves'], $d['resumen'], $d['tesis'], $d['carrera_id']];
         if ($id) {
-            $pdo->prepare('UPDATE tet SET annio = ?, titulo = ?, autores = ?, tutores = ?, tutor_nombre = ?, tutor_apellido = ?, tutor_cedula = ?,
+            $pdo->prepare('UPDATE tet SET annio = ?, titulo = ?, autores = ?, tutores = ?,
                 palabras_claves = ?, resumen = ?, tesis = ?, id_carrera = ? WHERE id = ?')
                 ->execute([...$valores, $id]);
         } else {
-            $pdo->prepare('INSERT INTO tet (annio, titulo, autores, tutores, tutor_nombre, tutor_apellido, tutor_cedula, palabras_claves, resumen, tesis, id_carrera)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            $pdo->prepare('INSERT INTO tet (annio, titulo, autores, tutores, palabras_claves, resumen, tesis, id_carrera)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
                 ->execute($valores);
             $id = (int) $pdo->lastInsertId();
         }
-        $pdo->prepare('DELETE FROM tet_autores WHERE tet_id = ?')->execute([$id]);
-        $st = $pdo->prepare('INSERT INTO tet_autores (tet_id, nombre, apellido, cedula, orden) VALUES (?, ?, ?, ?, ?)');
-        foreach ($autores as $i => $a) {
-            $st->execute([$id, $a['nombre'], $a['apellido'], $a['cedula'], $i]);
+        foreach (['tet_autores' => $autores, 'tet_tutores' => $tutores] as $tabla => $personas) {
+            $pdo->prepare("DELETE FROM $tabla WHERE tet_id = ?")->execute([$id]);
+            $st = $pdo->prepare("INSERT INTO $tabla (tet_id, nombre, apellido, cedula, orden) VALUES (?, ?, ?, ?, ?)");
+            foreach ($personas as $i => $p) {
+                $st->execute([$id, $p['nombre'], $p['apellido'], $p['cedula'], $i]);
+            }
         }
         $pdo->prepare('DELETE FROM tet_lineas WHERE tet_id = ?')->execute([$id]);
         $st = $pdo->prepare('INSERT INTO tet_lineas (tet_id, linea_id) VALUES (?, ?)');

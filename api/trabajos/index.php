@@ -3,7 +3,7 @@ require_once __DIR__ . '/../../core/auth.php';
 require_once __DIR__ . '/repo.php';
 
 const LIMITES = ['titulo' => 255, 'palabras_claves' => 140];
-const MAX_AUTORES = 10;
+const MAX_PERSONAS = ['autor' => 10, 'tutor' => 5];
 
 function guardarPdf(string $campo): ?string
 {
@@ -24,7 +24,7 @@ function guardarPdf(string $campo): ?string
     return $nombre;
 }
 
-// Autores y tutor comparten reglas: nombre y apellido obligatorios, cédula venezolana
+// Autores y tutores comparten reglas: nombre y apellido obligatorios, cédula venezolana
 function leerPersona(array $p, string $quien): array
 {
     $persona = [
@@ -46,39 +46,51 @@ function soloDigitos(string $cedula): string
     return preg_replace('/\D/', '', $cedula);
 }
 
-// Llegan como JSON en el campo "autores": [{nombre, apellido, cedula}, ...]
-function leerAutores(string $json): array
+function cedulas(array $personas): array
+{
+    return array_map(fn($p) => soloDigitos($p['cedula']), $personas);
+}
+
+// Llegan como JSON en los campos "autores" y "tutores": [{nombre, apellido, cedula}, ...]
+function leerPersonas(string $json, string $quien): array
 {
     $lista = json_decode($json, true);
+    $max = MAX_PERSONAS[$quien];
     if (!is_array($lista) || !$lista || !array_is_list($lista)) {
-        json(['error' => 'Agrega al menos un autor'], 400);
+        json(['error' => "Agrega al menos un $quien"], 400);
     }
-    if (count($lista) > MAX_AUTORES) {
-        json(['error' => 'Máximo ' . MAX_AUTORES . ' autores por trabajo'], 400);
+    if (count($lista) > $max) {
+        json(['error' => "Máximo $max {$quien}es por trabajo"], 400);
     }
-    $autores = array_map(fn($a, $i) => leerPersona(is_array($a) ? $a : [], 'Autor ' . ($i + 1)), $lista, array_keys($lista));
-    $cedulas = array_map(fn($a) => soloDigitos($a['cedula']), $autores);
-    if (count(array_unique($cedulas)) !== count($cedulas)) {
-        json(['error' => 'Hay cédulas repetidas entre los autores'], 400);
+    $personas = array_map(fn($p, $i) => leerPersona(is_array($p) ? $p : [], ucfirst($quien) . ' ' . ($i + 1)), $lista, array_keys($lista));
+    if (count(array_unique(cedulas($personas))) !== count($personas)) {
+        json(['error' => "Hay cédulas repetidas entre los {$quien}es"], 400);
     }
-    return $autores;
+    return $personas;
+}
+
+// Texto "Nombre Apellido, ..." que usan la búsqueda y las tarjetas públicas
+function nombresJuntos(array $personas, string $campo): string
+{
+    $texto = implode(', ', array_map(fn($p) => "{$p['nombre']} {$p['apellido']}", $personas));
+    if (mb_strlen($texto) > 255) {
+        json(['error' => "Los nombres de los $campo juntos superan 255 caracteres"], 400);
+    }
+    return $texto;
 }
 
 // multipart/form-data: PHP no llena $_FILES en PUT, por eso crear y editar van por POST
 function guardar(array $usuario, ?int $id): array
 {
     $d = $_POST;
-    requireFields($d, ['anio', 'titulo', 'autores', 'tutor_nombre', 'tutor_apellido', 'tutor_cedula', 'palabras_claves', 'carrera_id']);
-    $autores = leerAutores($d['autores']);
-    $tutor = leerPersona(['nombre' => $d['tutor_nombre'], 'apellido' => $d['tutor_apellido'], 'cedula' => $d['tutor_cedula']], 'Tutor');
-    if (in_array(soloDigitos($tutor['cedula']), array_map(fn($a) => soloDigitos($a['cedula']), $autores), true)) {
-        json(['error' => 'El tutor no puede ser también autor del trabajo'], 400);
+    requireFields($d, ['anio', 'titulo', 'autores', 'tutores', 'palabras_claves', 'carrera_id']);
+    $autores = leerPersonas($d['autores'], 'autor');
+    $tutores = leerPersonas($d['tutores'], 'tutor');
+    if (array_intersect(cedulas($tutores), cedulas($autores))) {
+        json(['error' => 'Un tutor no puede ser también autor del trabajo'], 400);
     }
-    // Texto de autores que usan la búsqueda y las tarjetas públicas
-    $d['autores'] = implode(', ', array_map(fn($a) => "{$a['nombre']} {$a['apellido']}", $autores));
-    if (mb_strlen($d['autores']) > 255) {
-        json(['error' => 'Los nombres de los autores juntos superan 255 caracteres'], 400);
-    }
+    $d['autores'] = nombresJuntos($autores, 'autores');
+    $d['tutores'] = nombresJuntos($tutores, 'tutores');
     foreach (LIMITES as $campo => $max) {
         $d[$campo] = trim($d[$campo]);
         if (mb_strlen($d[$campo]) > $max) {
@@ -116,13 +128,12 @@ function guardar(array $usuario, ?int $id): array
             'anio' => $anio,
             'titulo' => $d['titulo'],
             'autores' => $d['autores'],
-            'tutores' => "{$tutor['nombre']} {$tutor['apellido']}",
-            'tutor' => $tutor,
+            'tutores' => $d['tutores'],
             'palabras_claves' => $d['palabras_claves'],
             'resumen' => $resumen ?? $actual['resumen'] ?? null,
             'tesis' => $tesis ?? $actual['tesis'] ?? null,
             'carrera_id' => $carrera,
-        ], $lineas, $autores);
+        ], $lineas, $autores, $tutores);
     } catch (Throwable $e) {
         foreach ([$resumen, $tesis] as $nuevo) {
             if ($nuevo) {
@@ -148,10 +159,8 @@ switch ($_SERVER['REQUEST_METHOD']) {
             $t = obtenerTrabajo($id) ?? json(['error' => 'Trabajo no encontrado'], 404);
             $usuario = usuarioOpcional();
             if ($usuario && puedeGestionarCarrera($usuario, $t['carrera_id'])) {
-                $t['autores_detalle'] = autoresDeTrabajo($id);
-                $crudo = trabajoCrudo($id);
-                $t['tutor_detalle'] = $crudo['tutor_cedula'] === null ? null
-                    : ['nombre' => $crudo['tutor_nombre'], 'apellido' => $crudo['tutor_apellido'], 'cedula' => $crudo['tutor_cedula']];
+                $t['autores_detalle'] = personasDeTrabajo('tet_autores', $id);
+                $t['tutores_detalle'] = personasDeTrabajo('tet_tutores', $id);
             }
             json($t);
         }

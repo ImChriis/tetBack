@@ -146,16 +146,13 @@ CREATE TABLE `tet` (
   `titulo` varchar(255) NOT NULL,
   `autores` varchar(255) NOT NULL,
   `tutores` varchar(255) NOT NULL,
-  `tutor_nombre` varchar(50) DEFAULT NULL,
-  `tutor_apellido` varchar(50) DEFAULT NULL,
-  `tutor_cedula` varchar(13) DEFAULT NULL,
   `palabras_claves` varchar(140) NOT NULL,
   `resumen` text DEFAULT NULL,
   `tesis` text DEFAULT NULL,
   `id_carrera` int(11) NOT NULL,
   PRIMARY KEY (`id`),
   KEY `fk_tet_carrera` (`id_carrera`)
-) ENGINE=InnoDB AUTO_INCREMENT=47 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=48 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -164,12 +161,12 @@ CREATE TABLE `tet` (
 
 LOCK TABLES `tet` WRITE;
 /*!40000 ALTER TABLE `tet` DISABLE KEYS */;
-INSERT INTO `tet` VALUES (8,2015,'dadadas','fdsfdsfsd','gyryry',NULL,NULL,NULL,'hrnfbz','../../assest/uploads/soporte magistv septi.pdf','../../assest/uploads/soporte magistv septi.pdf',2);
-INSERT INTO `tet` VALUES (14,2005,'dsbrs','gfgnfg','gbfgasd',NULL,NULL,NULL,'ewefwc','../../assest/uploads/soporte magistv septi.pdf','../../assest/uploads/soporte magistv septi.pdf',4);
-INSERT INTO `tet` VALUES (19,2004,'xczxczxc','zxczxczxc','zxczxczxc',NULL,NULL,NULL,'zxczxczx','../../assest/uploads/soporte magistv septi.pdf','../../assest/uploads/soporte magistv septi.pdf',4);
-INSERT INTO `tet` VALUES (36,2005,'you','me','are',NULL,NULL,NULL,'vscvxxxv','../../assest/uploads/soporte magistv septi.pdf','../../assest/uploads/soporte magistv septi.pdf',2);
-INSERT INTO `tet` VALUES (39,2023,'Las Redes Domesticas','jesus','Marcos',NULL,NULL,NULL,'dfsfsfsf, aaaaa','../../assest/uploads/soporte magistv septi.pdf','../../assest/uploads/soporte magistv septi.pdf',6);
-INSERT INTO `tet` VALUES (46,2018,'APLICACIÓN MOVIL PARA LA COMERCIALIZACION DE MUSICA STREAMING EN\r\nVENEZUELA','Angelo Acosta, Gregorio Nava','Owen Henriquez','Owen','Henriquez','7970133','aplicaion movil, aplicacion, movil','a1ac4c1f2625b1bd68d6d3ae32b8e3e6.pdf','cff0fd5575ce3bedc5c7216529b76b49.pdf',7);
+INSERT INTO `tet` VALUES (8,2015,'dadadas','fdsfdsfsd','gyryry','hrnfbz','../../assest/uploads/soporte magistv septi.pdf','../../assest/uploads/soporte magistv septi.pdf',2);
+INSERT INTO `tet` VALUES (14,2005,'dsbrs','gfgnfg','gbfgasd','ewefwc','../../assest/uploads/soporte magistv septi.pdf','../../assest/uploads/soporte magistv septi.pdf',4);
+INSERT INTO `tet` VALUES (19,2004,'xczxczxc','zxczxczxc','zxczxczxc','zxczxczx','../../assest/uploads/soporte magistv septi.pdf','../../assest/uploads/soporte magistv septi.pdf',4);
+INSERT INTO `tet` VALUES (36,2005,'you','me','are','vscvxxxv','../../assest/uploads/soporte magistv septi.pdf','../../assest/uploads/soporte magistv septi.pdf',2);
+INSERT INTO `tet` VALUES (39,2023,'Las Redes Domesticas','jesus','Marcos','dfsfsfsf, aaaaa','../../assest/uploads/soporte magistv septi.pdf','../../assest/uploads/soporte magistv septi.pdf',6);
+INSERT INTO `tet` VALUES (46,2018,'APLICACIÓN MOVIL PARA LA COMERCIALIZACION DE MUSICA STREAMING EN\r\nVENEZUELA','Angelo Acosta, Gregorio Nava','Owen Henriquez','aplicaion movil, aplicacion, movil','a1ac4c1f2625b1bd68d6d3ae32b8e3e6.pdf','cff0fd5575ce3bedc5c7216529b76b49.pdf',7);
 /*!40000 ALTER TABLE `tet` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -190,7 +187,7 @@ CREATE TABLE `tet_autores` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_tet_autor_cedula` (`tet_id`,`cedula`),
   CONSTRAINT `fk_tetautores_tet` FOREIGN KEY (`tet_id`) REFERENCES `tet` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=9 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=10 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -228,6 +225,36 @@ CREATE TABLE `tet_lineas` (
 LOCK TABLES `tet_lineas` WRITE;
 /*!40000 ALTER TABLE `tet_lineas` DISABLE KEYS */;
 /*!40000 ALTER TABLE `tet_lineas` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `tet_tutores`
+--
+
+DROP TABLE IF EXISTS `tet_tutores`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8 */;
+CREATE TABLE `tet_tutores` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `tet_id` int(11) NOT NULL,
+  `nombre` varchar(50) NOT NULL,
+  `apellido` varchar(50) NOT NULL,
+  `cedula` varchar(13) NOT NULL,
+  `orden` tinyint(3) unsigned NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_tet_tutor_cedula` (`tet_id`,`cedula`),
+  CONSTRAINT `fk_tettutores_tet` FOREIGN KEY (`tet_id`) REFERENCES `tet` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB AUTO_INCREMENT=4 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `tet_tutores`
+--
+
+LOCK TABLES `tet_tutores` WRITE;
+/*!40000 ALTER TABLE `tet_tutores` DISABLE KEYS */;
+INSERT INTO `tet_tutores` VALUES (1,46,'Owen','Henriquez','7970133',0);
+/*!40000 ALTER TABLE `tet_tutores` ENABLE KEYS */;
 UNLOCK TABLES;
 
 --
@@ -270,4 +297,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-11-19 15:56:51
+-- Dump completed on 2026-11-24 11:25:50
