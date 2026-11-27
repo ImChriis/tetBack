@@ -5,22 +5,37 @@ const UPLOADS_DIR = __DIR__ . '/../../uploads';
 
 const TRABAJO_SELECT = 'SELECT t.id, t.annio AS anio, t.titulo, t.autores, t.tutores, t.palabras_claves,
     t.id_carrera AS carrera_id, c.carrera, f.id AS facultad_id, f.siglas, f.facultad,
-    t.resumen IS NOT NULL AS tiene_resumen, t.tesis IS NOT NULL AS tiene_tesis
+    t.resumen IS NOT NULL AS tiene_resumen, t.tesis IS NOT NULL AS tiene_tesis, t.publicado,
+    EXISTS (SELECT 1 FROM tet_autores a WHERE a.tet_id = t.id) AS tiene_autores,
+    EXISTS (SELECT 1 FROM tet_tutores tu WHERE tu.tet_id = t.id) AS tiene_tutores
     FROM tet t
     JOIN carreras c ON c.id = t.id_carrera
     JOIN facultades f ON f.id = c.facultad_id';
 
+// Lo que le falta a un trabajo para poder publicarse (las líneas de investigación son opcionales).
+// Los viejos no tienen autores ni tutores con cédula
+const REQUISITOS = [
+    'tiene_autores' => 'autores con nombre, apellido y cédula',
+    'tiene_tutores' => 'tutores con nombre, apellido y cédula',
+    'tiene_resumen' => 'PDF del resumen',
+    'tiene_tesis' => 'PDF del trabajo completo',
+];
+
 function filaTrabajo(array $r): array
 {
     $r['anio'] = (int) $r['anio'];
-    $r['tiene_resumen'] = (bool) $r['tiene_resumen'];
-    $r['tiene_tesis'] = (bool) $r['tiene_tesis'];
+    $r['publicado'] = (bool) $r['publicado'];
+    foreach (array_keys(REQUISITOS) as $campo) {
+        $r[$campo] = (bool) $r[$campo];
+    }
+    $r['faltantes'] = array_values(array_filter(REQUISITOS, fn($campo) => !$r[$campo], ARRAY_FILTER_USE_KEY));
     return $r;
 }
 
-function listarTrabajos(array $f): array
+// $todos incluye los no publicados: solo para el panel
+function listarTrabajos(array $f, bool $todos = false): array
 {
-    $where = [];
+    $where = $todos ? [] : ['t.publicado = 1'];
     $params = [];
     if ($q = trim($f['q'] ?? '')) {
         $where[] = '(t.titulo LIKE ? OR t.autores LIKE ? OR t.tutores LIKE ? OR t.palabras_claves LIKE ?)';
@@ -71,7 +86,13 @@ function obtenerTrabajo(int $id): ?array
     if (!$t) {
         return null;
     }
-    $st = db()->prepare('SELECT l.id, l.nombre_linea, l.eje_tematico FROM tet_lineas tl JOIN lineas_investigacion l ON l.id = tl.linea_id WHERE tl.tet_id = ?');
+    $st = db()->prepare('SELECT o.id, o.nombre, p.nombre AS potencial, a.nombre AS ambito, m.nombre AS matriz
+        FROM tet_lineas tl
+        JOIN lineas_operativas o ON o.id = tl.linea_id
+        JOIN lineas_potenciales p ON p.id = o.potencial_id
+        JOIN lineas_matrices m ON m.id = p.matriz_id
+        LEFT JOIN lineas_ambitos a ON a.id = p.ambito_id
+        WHERE tl.tet_id = ? ORDER BY m.id, p.id, o.id');
     $st->execute([$id]);
     return filaTrabajo($t) + ['lineas' => $st->fetchAll()];
 }
@@ -97,7 +118,7 @@ function lineasExistentes(array $ids): array
     if (!$ids) {
         return [];
     }
-    $st = db()->prepare('SELECT id FROM lineas_investigacion WHERE id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
+    $st = db()->prepare('SELECT id FROM lineas_operativas WHERE id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
     $st->execute($ids);
     return array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
 }
@@ -136,6 +157,21 @@ function guardarTrabajo(?int $id, array $d, array $lineas, array $autores, array
         $pdo->rollBack();
         throw $e;
     }
+}
+
+function marcarPublicado(int $id, bool $publicado): void
+{
+    db()->prepare('UPDATE tet SET publicado = ? WHERE id = ?')->execute([(int) $publicado, $id]);
+}
+
+// Un trabajo no publicado solo lo ve quien puede gestionarlo desde el panel
+function puedeVerTrabajo(bool $publicado, int $carreraId): bool
+{
+    if ($publicado) {
+        return true;
+    }
+    $usuario = usuarioOpcional();
+    return $usuario !== null && puedeGestionarCarrera($usuario, $carreraId);
 }
 
 function eliminarTrabajo(int $id): void

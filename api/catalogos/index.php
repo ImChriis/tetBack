@@ -1,7 +1,8 @@
 <?php
 require_once __DIR__ . '/../../core/auth.php';
 
-// Catálogos simples: tabla, campos editables (con largo máximo), orden y qué los usa
+// Catálogos simples: tabla, campos editables (largo máximo; 0 = id de otra tabla), orden y qué los usa.
+// "padres": tabla donde debe existir cada id; "opcionales": ids que pueden venir vacíos
 const CATALOGOS = [
     'facultades' => [
         'tabla' => 'facultades',
@@ -12,14 +13,38 @@ const CATALOGOS = [
     'carreras' => [
         'tabla' => 'carreras',
         'campos' => ['carrera' => 100, 'facultad_id' => 0],
+        'padres' => ['facultad_id' => 'facultades'],
         'orden' => 'carrera',
         'en_uso' => 'SELECT COUNT(*) FROM tet WHERE id_carrera = ?',
     ],
-    'lineas' => [
-        'tabla' => 'lineas_investigacion',
-        'campos' => ['nombre_linea' => 255, 'eje_tematico' => 255],
-        'orden' => 'nombre_linea',
-        'en_uso' => null,
+    // Líneas de investigación: matriz → ámbito → potencial → operativa (los trabajos usan la operativa)
+    'matrices' => [
+        'tabla' => 'lineas_matrices',
+        'campos' => ['nombre' => 150],
+        'orden' => 'id',
+        'en_uso' => 'SELECT (SELECT COUNT(*) FROM lineas_ambitos WHERE matriz_id = ?) + (SELECT COUNT(*) FROM lineas_potenciales WHERE matriz_id = ?)',
+    ],
+    'ambitos' => [
+        'tabla' => 'lineas_ambitos',
+        'campos' => ['matriz_id' => 0, 'nombre' => 100],
+        'padres' => ['matriz_id' => 'lineas_matrices'],
+        'orden' => 'matriz_id, id',
+        'en_uso' => 'SELECT COUNT(*) FROM lineas_potenciales WHERE ambito_id = ?',
+    ],
+    'potenciales' => [
+        'tabla' => 'lineas_potenciales',
+        'campos' => ['matriz_id' => 0, 'ambito_id' => 0, 'nombre' => 255],
+        'padres' => ['matriz_id' => 'lineas_matrices', 'ambito_id' => 'lineas_ambitos'],
+        'opcionales' => ['ambito_id'],
+        'orden' => 'matriz_id, id',
+        'en_uso' => 'SELECT COUNT(*) FROM lineas_operativas WHERE potencial_id = ?',
+    ],
+    'operativas' => [
+        'tabla' => 'lineas_operativas',
+        'campos' => ['potencial_id' => 0, 'nombre' => 255],
+        'padres' => ['potencial_id' => 'lineas_potenciales'],
+        'orden' => 'potencial_id, id',
+        'en_uso' => 'SELECT COUNT(*) FROM tet_lineas WHERE linea_id = ?',
     ],
     // Los roles están atados a CONFIG['rol_facultad']: solo lectura
     'roles' => ['tabla' => 'roles', 'campos' => [], 'orden' => 'id', 'en_uso' => null],
@@ -31,22 +56,37 @@ $tabla = $cat['tabla'];
 function datosCatalogo(array $cat): array
 {
     $d = body();
-    requireFields($d, array_keys($cat['campos']));
+    $opcionales = $cat['opcionales'] ?? [];
+    requireFields($d, array_diff(array_keys($cat['campos']), $opcionales));
     $valores = [];
     foreach ($cat['campos'] as $campo => $max) {
+        if (in_array($campo, $opcionales, true) && empty($d[$campo])) {
+            $valores[$campo] = null;
+            continue;
+        }
         if ($max === 0) {
             $valores[$campo] = filter_var($d[$campo], FILTER_VALIDATE_INT) ?: json(['error' => "\"$campo\" inválido"], 400);
             continue;
         }
         $valores[$campo] = trim($d[$campo]);
-        if (mb_strlen($valores[$campo]) > $max) {
-            json(['error' => "\"$campo\" admite máximo $max caracteres"], 400);
+        if ($valores[$campo] === '' || mb_strlen($valores[$campo]) > $max) {
+            json(['error' => "\"$campo\" es obligatorio y admite máximo $max caracteres"], 400);
         }
     }
-    if (isset($valores['facultad_id'])) {
-        $st = db()->prepare('SELECT 1 FROM facultades WHERE id = ?');
-        $st->execute([$valores['facultad_id']]);
-        $st->fetchColumn() ?: json(['error' => 'La facultad no existe'], 400);
+    // Los nombres de tabla vienen de CATALOGOS, nunca del cliente
+    foreach ($cat['padres'] ?? [] as $campo => $tablaPadre) {
+        if ($valores[$campo] === null) {
+            continue;
+        }
+        $st = db()->prepare("SELECT 1 FROM $tablaPadre WHERE id = ?");
+        $st->execute([$valores[$campo]]);
+        $st->fetchColumn() ?: json(['error' => "\"$campo\" no existe"], 400);
+    }
+    // El ámbito elegido para una línea potencial debe ser de la misma línea matriz
+    if (isset($valores['ambito_id'], $valores['matriz_id'])) {
+        $st = db()->prepare('SELECT 1 FROM lineas_ambitos WHERE id = ? AND matriz_id = ?');
+        $st->execute([$valores['ambito_id'], $valores['matriz_id']]);
+        $st->fetchColumn() ?: json(['error' => 'El ámbito no pertenece a esa línea matriz'], 400);
     }
     return $valores;
 }
@@ -84,6 +124,14 @@ switch ($metodo) {
         $id = idParam();
         existe($tabla, $id);
         $v = datosCatalogo($cat);
+        // Mover un ámbito con potenciales a otra matriz dejaría esas potenciales mezcladas
+        if ($tabla === 'lineas_ambitos') {
+            $st = db()->prepare('SELECT COUNT(*) FROM lineas_potenciales WHERE ambito_id = ? AND matriz_id <> ?');
+            $st->execute([$id, $v['matriz_id']]);
+            if ((int) $st->fetchColumn() > 0) {
+                json(['error' => 'Este ámbito tiene líneas potenciales: no se puede cambiar de línea matriz'], 409);
+            }
+        }
         $set = implode(', ', array_map(fn($c) => "$c = ?", array_keys($v)));
         db()->prepare("UPDATE $tabla SET $set WHERE id = ?")->execute([...array_values($v), $id]);
         json(['id' => $id] + $v);
@@ -92,7 +140,7 @@ switch ($metodo) {
         existe($tabla, $id);
         if ($cat['en_uso']) {
             $st = db()->prepare($cat['en_uso']);
-            $st->execute([$id]);
+            $st->execute(array_fill(0, substr_count($cat['en_uso'], '?'), $id));
             if ((int) $st->fetchColumn() > 0) {
                 json(['error' => 'No se puede eliminar: está en uso'], 409);
             }

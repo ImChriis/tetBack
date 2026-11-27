@@ -149,14 +149,23 @@ function guardar(array $usuario, ?int $id): array
     if ($actual && $tesis) {
         borrarPdfSiHuerfano($actual['tesis']);
     }
-    return obtenerTrabajo($nuevoId);
+    // Si al editar quedó incompleto, deja de estar publicado
+    $t = obtenerTrabajo($nuevoId);
+    if ($t['publicado'] && $t['faltantes']) {
+        marcarPublicado($nuevoId, false);
+        $t['publicado'] = false;
+    }
+    return $t;
 }
 
 switch ($_SERVER['REQUEST_METHOD']) {
     case 'GET':
         if (isset($_GET['id'])) {
             $id = idParam();
-            $t = obtenerTrabajo($id) ?? json(['error' => 'Trabajo no encontrado'], 404);
+            $t = obtenerTrabajo($id);
+            if (!$t || !puedeVerTrabajo($t['publicado'], $t['carrera_id'])) {
+                json(['error' => 'Trabajo no encontrado'], 404);
+            }
             $usuario = usuarioOpcional();
             if ($usuario && puedeGestionarCarrera($usuario, $t['carrera_id'])) {
                 $t['autores_detalle'] = personasDeTrabajo('tet_autores', $id);
@@ -164,7 +173,8 @@ switch ($_SERVER['REQUEST_METHOD']) {
             }
             json($t);
         }
-        json(listarTrabajos($_GET));
+        // ?panel=1: el panel ve también los no publicados
+        json(listarTrabajos($_GET, isset($_GET['panel']) && requireAuth()));
     case 'POST':
         $usuario = requireAuth();
         $id = isset($_GET['id']) ? idParam() : null;

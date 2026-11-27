@@ -18,9 +18,9 @@ function consulta(string $sql, array $params): array
     return $st->fetchAll();
 }
 
-$totales = consulta('SELECT COUNT(*) AS trabajos, COUNT(t.resumen) AS con_resumen, COUNT(t.tesis) AS con_tesis, COUNT(CASE WHEN t.resumen IS NOT NULL AND t.tesis IS NOT NULL THEN 1 END) AS completos' . $from . $where, $params)[0];
+$totales = consulta('SELECT COUNT(*) AS trabajos, COUNT(t.resumen) AS con_resumen, COUNT(t.tesis) AS con_tesis, COUNT(CASE WHEN t.resumen IS NOT NULL AND t.tesis IS NOT NULL THEN 1 END) AS completos, COUNT(CASE WHEN t.publicado = 1 THEN 1 END) AS publicados' . $from . $where, $params)[0];
 $totales['carreras'] = (int) consulta('SELECT COUNT(*) AS n FROM carreras c' . $where, $params)[0]['n'];
-$totales['lineas'] = (int) db()->query('SELECT COUNT(*) FROM lineas_investigacion')->fetchColumn();
+$totales['lineas'] = (int) db()->query('SELECT COUNT(*) FROM lineas_operativas')->fetchColumn();
 
 $porAnio = consulta('SELECT t.annio AS anio, COUNT(*) AS total' . $from . $where . ' GROUP BY t.annio ORDER BY t.annio', $params);
 $porFacultad = consulta('SELECT f.siglas, f.facultad, COUNT(t.id) AS total FROM facultades f

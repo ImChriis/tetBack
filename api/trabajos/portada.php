@@ -1,5 +1,5 @@
 <?php
-require_once __DIR__ . '/../../core/http.php';
+require_once __DIR__ . '/../../core/auth.php';
 require_once __DIR__ . '/repo.php';
 
 // Primera página del trabajo completo (la portada) como PNG.
@@ -9,9 +9,10 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
 }
 $id = idParam();
 
-$st = db()->prepare('SELECT tesis FROM tet WHERE id = ?');
+$st = db()->prepare('SELECT tesis, publicado, id_carrera FROM tet WHERE id = ?');
 $st->execute([$id]);
-$pdf = rutaPdf($st->fetchColumn() ?: null);
+$t = $st->fetch();
+$pdf = $t && puedeVerTrabajo((bool) $t['publicado'], (int) $t['id_carrera']) ? rutaPdf($t['tesis']) : null;
 if (!$pdf || !is_file($pdf)) {
     json(['error' => 'Este trabajo no tiene el PDF completo'], 404);
 }
@@ -33,5 +34,5 @@ if (!is_file($png)) {
 
 header('Content-Type: image/png');
 header('Content-Length: ' . filesize($png));
-header('Cache-Control: public, max-age=86400');
+header('Cache-Control: ' . ($t['publicado'] ? 'public' : 'private') . ', max-age=86400');
 readfile($png);

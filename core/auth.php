@@ -55,7 +55,8 @@ function buscarUsuario(string $campo, string|int $valor): ?array
 // Se lee el usuario en cada petición: un cambio de rol o un borrado aplica al instante
 function usuarioOpcional(): ?array
 {
-    $cabecera = $_SERVER['HTTP_AUTHORIZATION'] ?? (getallheaders()['Authorization'] ?? '');
+    // Los nombres de cabecera no distinguen mayúsculas: proxies y HTTP/2 la mandan como "authorization"
+    $cabecera = $_SERVER['HTTP_AUTHORIZATION'] ?? (array_change_key_case(getallheaders())['authorization'] ?? '');
     $payload = preg_match('/^Bearer\s+(\S+)$/', $cabecera, $m) ? jwtLeer($m[1]) : null;
     $u = $payload ? buscarUsuario('id', (int) $payload['sub']) : null;
     return $u ? usuarioPublico($u) : null;
